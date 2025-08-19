@@ -17,6 +17,9 @@ import {
   ComposerClientActions,
   ComposerClientState,
 } from "./ComposerClient";
+import {
+  MessageClientState,
+} from "./MessageClient";
 import { tapRefValue } from "./util-hooks/tapRefValue";
 import { tapSubscribable } from "./util-hooks/tapSubscribable";
 import { tapActions } from "@assistant-ui/react-core";
@@ -70,6 +73,11 @@ export type ThreadClientState = {
   readonly speech: SpeechState | undefined;
 
   readonly composer: ComposerClientState;
+  
+  /**
+   * The message clients for each message in the thread.
+   */
+  readonly messageClients: readonly MessageClientState[];
 };
 
 type ToolCallPartClientActions = {
@@ -153,6 +161,11 @@ export type ThreadClientActions = {
   stopSpeaking: () => void;
 
   unstable_on(event: ThreadRuntimeEventType, callback: () => void): Unsubscribe;
+  
+  /**
+   * Access message clients by index.
+   */
+  messageClient(idx: number): MessageClientActions;
 };
 
 export const ThreadClient = resource(
@@ -165,6 +178,24 @@ export const ThreadClient = resource(
         runtime: runtime.composer,
       }),
     );
+    
+    // Create message clients for each message
+    const messageClients = tapMemo(() => {
+      return runtimeState.messages.map((message) => {
+        const messageRuntime = runtimeRef.current.getMesssageById(message.id);
+        return {
+          state: message,
+          actions: {
+            reload: (config?: { runConfig?: any }) => messageRuntime.reload(config),
+            speak: () => messageRuntime.speak(),
+            stopSpeaking: () => messageRuntime.stopSpeaking(),
+            submitFeedback: (feedback: { type: "positive" | "negative" }) => messageRuntime.submitFeedback(feedback),
+            switchToBranch: (options: { position?: "previous" | "next"; branchId?: string }) => messageRuntime.switchToBranch(options),
+            getCopyText: () => messageRuntime.unstable_getCopyText(),
+          }
+        };
+      });
+    }, [runtimeState.messages]);
 
     const state = tapMemo<ThreadClientState>(() => {
       return {
@@ -179,8 +210,9 @@ export const ThreadClient = resource(
         speech: runtimeState.speech,
 
         composer: composer.state,
+        messageClients: messageClients.map(mc => mc.state as MessageClientState),
       };
-    }, [runtimeState]);
+    }, [runtimeState, messageClients]);
 
     const actions = tapActions<ThreadClientActions>({
       composer: composer.actions,
@@ -216,6 +248,42 @@ export const ThreadClient = resource(
             };
           },
         };
+      },
+      
+      messageClient: (idx: number) => {
+        if (idx < 0 || idx >= messageClients.length) {
+          throw new Error(`Message index ${idx} out of bounds`);
+        }
+        const client = messageClients[idx];
+        if (!client) {
+          throw new Error(`Message at index ${idx} not found`);
+        }
+        const messageId = client.state.id;
+        return {
+          composer: composer.actions,
+          reload: client.actions.reload,
+          speak: client.actions.speak,
+          stopSpeaking: client.actions.stopSpeaking,
+          submitFeedback: client.actions.submitFeedback,
+          switchToBranch: client.actions.switchToBranch,
+          getCopyText: client.actions.getCopyText,
+          part: (partIdx: number) => {
+            const partRuntime = runtimeRef.current.getMesssageById(messageId).getMessagePartByIndex(partIdx);
+            return {
+              addToolResult: partRuntime.addToolResult,
+            };
+          },
+          toolCall: (toolCallId: string) => {
+            const partRuntime = runtimeRef.current.getMesssageById(messageId).getMessagePartByToolCallId(toolCallId);
+            return {
+              addToolResult: partRuntime.addToolResult,
+            };
+          },
+          attachment: (attachmentIdx: number) => {
+            const attachmentRuntime = runtimeRef.current.getMesssageById(messageId).getAttachmentByIndex(attachmentIdx);
+            return attachmentRuntime.getState();
+          },
+        } as MessageClientActions;
       },
     });
 

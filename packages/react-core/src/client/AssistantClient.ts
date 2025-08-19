@@ -1,7 +1,12 @@
 import { Toolkit } from "../tool/toolkit";
 import { BaseThread } from "./BaseThread";
-import { ResourceElement, tapMemo, tapResource } from "@assistant-ui/tap";
-import { Store, store, tapActions } from "../utils/tap-store";
+import {
+  ResourceElement,
+  resource,
+  tapMemo,
+  tapResource,
+} from "@assistant-ui/tap";
+import { Store, tapActions } from "../utils/tap-store";
 import { AssistantState, AssistantActions } from "./types/assistant-types";
 
 export namespace AssistantClient {
@@ -13,7 +18,7 @@ export namespace AssistantClient {
 
 export type AssistantClient = Store<AssistantState, AssistantActions>;
 
-export const AssistantClient = store((config: AssistantClient.Config) => {
+export const AssistantClient = resource((config: AssistantClient.Config) => {
   const thread = tapResource(config.thread);
 
   const state = tapMemo<AssistantState>(
@@ -22,7 +27,7 @@ export const AssistantClient = store((config: AssistantClient.Config) => {
       thread: thread.state,
       composer: thread.state.composer,
     }),
-    [config.toolkit, thread.state]
+    [config.toolkit, thread.state],
   );
 
   const actions = tapActions<AssistantActions>({

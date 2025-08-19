@@ -63,6 +63,6 @@ export const AssistantClient = resource(
 );
 
 export const useAssistantClient = (runtime: AssistantRuntime) => {
-  const client = useResource(asStore(AssistantClient)({ runtime: runtime }));
+  const client = useResource(asStore(AssistantClient({ runtime: runtime })));
   return client;
 };
